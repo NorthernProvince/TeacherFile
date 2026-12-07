@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laura Girls Secondary School – Teacher File System</title>
+<style>
+:root{--g:#1b6b3a;--o:#e8740c;--r:#c0392b;--bg:#f4f6f3;--c:#fff;--t:#16201a;--m:#5d6b62;--b:#d9e0da;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#101612;--c:#19211c;--t:#e8efe9;--m:#9fb0a5;--b:#2b372f}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--t)}
+header{background:var(--g);color:#fff;padding:.7rem 1rem;display:flex;align-items:center;gap:.7rem;border-bottom:4px solid var(--o)}
+header b{flex:1}.crest{width:34px;height:34px;border-radius:50%;background:#fff;color:var(--g);display:grid;place-items:center;font-weight:700}
+nav{display:flex;gap:.3rem;overflow-x:auto;padding:.5rem;background:var(--c);border-bottom:1px solid var(--b)}
+button,.btn{font:inherit;border:0;border-radius:8px;padding:.5rem .9rem;background:var(--g);color:#fff;cursor:pointer}
+nav button{background:none;color:var(--t);white-space:nowrap}nav button.on{background:var(--g);color:#fff}
+button.o{background:var(--o)}button.r{background:var(--r)}button.l{background:var(--b);color:var(--t)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--o)}
+main{max-width:1100px;margin:auto;padding:1rem}.card{background:var(--c);border:1px solid var(--b);border-radius:10px;padding:1rem;margin-bottom:1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem}.stat{border-left:5px solid var(--g)}.stat b{font-size:1.8rem;display:block}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.7rem}label{font-size:.85rem;color:var(--m);display:block}
+input,select,textarea{width:100%;padding:.5rem;border:1px solid var(--b);border-radius:8px;background:var(--bg);color:var(--t);font:inherit}
+table{width:100%;border-collapse:collapse}th,td{padding:.4rem;border-bottom:1px solid var(--b);text-align:left;font-size:.9rem}.sc{overflow-x:auto}
+#toast{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);padding:.6rem 1rem;border-radius:8px;color:#fff;display:none;z-index:9}
+.sk{height:60px;border-radius:10px;background:linear-gradient(90deg,var(--b),var(--c),var(--b));background-size:200%;animation:s 1.2s infinite}@keyframes s{to{background-position:-200%}}
+.auth{max-width:380px;margin:8vh auto}.tag{padding:.1rem .5rem;border-radius:99px;background:var(--b);font-size:.8rem}
+@media print{header,nav,button,.np{display:none!important}.card{border:0}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head><body>
+<header><div class="crest">LG</div><b>Laura Girls Secondary School · Teacher File System</b><button class="l" id="out" hidden>Log out</button></header>
+<nav id="nav" hidden></nav><main id="app"><div class="sk"></div></main><div id="toast" role="status"></div>
+<script>
+/* ===== 1. CONFIG (paste your Supabase values) ===== */
+const SUPABASE_URL='https://YOUR-PROJECT.supabase.co', SUPABASE_ANON_KEY='YOUR-ANON-KEY';
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+/* ===== 2. UTILITIES ===== */
+const $=s=>document.querySelector(s), app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(m,ok=true){const t=$('#toast');t.textContent=m;t.style.background=ok?'#1b6b3a':'#c0392b';t.style.display='block';setTimeout(()=>t.style.display='none',3500)}
+const fail=e=>toast(!navigator.onLine?'You are offline. Check your connection and retry.':(e.code==='23505'?'Duplicate TS or NRC number already exists.':e.message||'Something went wrong'),false);
+const age=d=>d?Math.floor((Date.now()-new Date(d))/31557600000):'';
+const retire=d=>d?new Date(new Date(d).setFullYear(new Date(d).getFullYear()+60)).toISOString().slice(0,10):'';
+let me=null, view='', chart=null;
+/* ===== 3. AUTH ===== */
+function authView(mode='in'){
+ nav.hidden=out.hidden=true;
+ app.innerHTML=`<form class="card auth" id="af"><h2>${mode==='in'?'Log in':mode==='up'?'Create teacher account':'Reset password'}</h2>
+ ${mode==='up'?'<label>Full name<input name="n" required></label>':''}<label>Email<input name="e" type="email" required></label>
+ ${mode!=='reset'?'<label>Password<input name="p" type="password" minlength="8" required></label>':''}<br><button>${mode==='in'?'Log in':mode==='up'?'Sign up':'Send reset link'}</button>
+ <p><a href="#" data-m="in">Log in</a> · <a href="#" data-m="up">Sign up</a> · <a href="#" data-m="reset">Forgot password</a></p></form>`;
+ app.querySelectorAll('[data-m]').forEach(a=>a.onclick=e=>{e.preventDefault();authView(a.dataset.m)});
+ $('#af').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),em=f.get('e');let r;
+  if(mode==='in')r=await sb.auth.signInWithPassword({email:em,password:f.get('p')});
+  else if(mode==='up')r=await sb.auth.signUp({email:em,password:f.get('p'),options:{data:{full_name:f.get('n')},emailRedirectTo:location.href}});
+  else r=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.href});
+  if(r.error)return fail(r.error);toast(mode==='in'?'Welcome back':'Check your email to continue')}}
+$('#out').onclick=()=>sb.auth.signOut();
+sb.auth.onAuthStateChange((_,s)=>{setTimeout(()=>boot(s),0)});
+async function boot(s){
+ if(!s)return authView();
+ const {data,error}=await sb.from('profiles').select('*').eq('id',s.user.id).single();
+ if(error)return app.innerHTML=`<div class="card">Could not load your account. <button onclick="location.reload()">Retry</button></div>`;
+ me=data;out.hidden=false;
+ if(me.approval!=='approved'){nav.hidden=true;return app.innerHTML=`<div class="card"><h2>Awaiting approval</h2><p>Your account is ${esc(me.approval)}. The administrator will approve it soon.</p></div>`}
+ const T=me.role==='admin'?[['dash','Dashboard'],['reg','Teachers'],['add','Add Teacher'],['log','Activity Log']]:[['prof','My Profile'],['files','My Files']];
+ nav.hidden=false;nav.innerHTML=T.map(t=>`<button data-v="${t[0]}">${t[1]}</button>`).join('');
+ nav.onclick=e=>e.target.dataset.v&&go(e.target.dataset.v);go(T[0][0]);
+}
+function go(v,arg){view=v;nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));app.innerHTML='<div class="sk"></div>';({dash,reg,add:()=>prof(null),prof:()=>prof(me.id),files:()=>files(me.id),log})[v](arg)}
+/* ===== 4. PROFILE FORM ===== */
+const OPT={sex:['Male','Female'],marital_status:['Single','Married','Divorced','Widowed'],employment_type:['Permanent & Pensionable','Contract','Temporary','Volunteer'],
+ rank:['Teacher','Senior Teacher','HOD','Deputy Head','Head Teacher'],qualification:['Certificate','Diploma','Degree','Masters','PhD'],
+ status:['Active','On Leave','Seconded','Transferred','Suspended','Retired','Deceased','Resigned'],leave_type:['','Annual','Study','Maternity/Paternity','Sick','Compassionate','Unpaid']};
+const F=[['full_name','Full name'],['sex','Sex'],['dob','Date of birth','date'],['nrc','NRC (123456/78/1)'],['marital_status','Marital status'],['nationality','Nationality'],['phone','Phone (+260…)'],['email','Email','email'],['address','Residential address'],['next_of_kin','Next of kin'],['next_of_kin_phone','Next of kin phone'],
+ ['ts_number','TS / payroll / Man no.'],['tcz_number','TCZ number'],['first_appointment','First appointment','date'],['current_station_date','Appointed to this station','date'],['confirmation_date','Confirmation date','date'],['employment_type','Employment type'],['rank','Rank'],['salary_scale','Salary scale'],['station','Station'],['district','District'],['province','Province'],['department','Department'],
+ ['qualification','Highest qualification'],['institution','Institution'],['qual_year','Year awarded','number'],['specialization','Specialization'],['major_subject','Major subject'],['minor_subject','Minor subject'],['classes_taught','Classes taught'],['periods_per_week','Periods per week','number'],['duties','Extra-curricular duties'],
+ ['status','Staff status'],['leave_type','Leave type'],['status_date','Status effective date','date'],['status_remarks','Remarks']];
+async function prof(id){
+ let d={station:'Laura Girls Secondary School',nationality:'Zambian',status:'Active'};
+ if(id){const r=await sb.from('profiles').select('*').eq('id',id).single();if(r.error)return fail(r.error);d=r.data}
+ const adm=me.role==='admin';
+ app.innerHTML=`<form class="card" id="pf"><h2>${id?'Teacher profile':'Add teacher'}</h2>${id?`<p>Age ${age(d.dob)} · Retires ${retire(d.dob)||'—'} · Years in service ${age(d.first_appointment)} · Years at station ${age(d.current_station_date)}</p>`:''}
+ <div class="form">${F.filter(f=>adm||!['status','leave_type','status_date','status_remarks'].includes(f[0])).map(([k,l,t])=>`<label>${l}${OPT[k]?`<select name="${k}"><option value=""></option>${OPT[k].map(o=>`<option ${d[k]===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`:`<input name="${k}" type="${t||'text'}" value="${esc(d[k])}">`}</label>`).join('')}</div>
+ <br><button>Save profile</button> ${id&&adm?`<button type="button" class="o" id="vf">View files</button>`:''}</form>`;
+ if($('#vf'))$('#vf').onclick=()=>files(id);
+ $('#pf').onsubmit=async e=>{e.preventDefault();const o={};new FormData(e.target).forEach((v,k)=>o[k]=v.trim()===''?null:v.trim());
+  if(!o.full_name)return toast('Full name is required',false);
+  if(o.nrc&&!/^\d{6}\/\d{2}\/\d$/.test(o.nrc))return toast('NRC must look like 123456/78/1',false);
+  for(const k of['phone','next_of_kin_phone'])if(o[k]&&!/^\+260\d{9}$/.test(o[k]))return toast('Phone must be +260 followed by 9 digits',false);
+  if(o.first_appointment&&o.dob&&o.first_appointment<=o.dob)return toast('Appointment date must be after date of birth',false);
+  ['qual_year','periods_per_week'].forEach(k=>{if(o[k])o[k]=+o[k]});
+  const r=id?await sb.from('profiles').update(o).eq('id',id):await sb.from('profiles').insert({...o,approval:'approved'});
+  r.error?fail(r.error):toast('Profile saved')}}
+/* ===== 5. FILES ===== */
+const OKT=['application/pdf','image/jpeg','image/png','application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+async function files(tid){
+ const [c,d]=await Promise.all([sb.from('document_categories').select('*'),sb.from('documents').select('*').eq('teacher_id',tid).eq('deleted',false).order('created_at',{ascending:false})]);
+ if(c.error||d.error)return fail(c.error||d.error);
+ const have=new Set(d.data.map(x=>x.category)),miss=c.data.filter(x=>x.required&&!have.has(x.name)).map(x=>x.name);
+ app.innerHTML=`<div class="card"><h2>Files</h2>${miss.length?`<p><b>Missing:</b> ${miss.map(esc).join(', ')}</p>`:'<p>All required documents present.</p>'}
+ <div class="form"><label>Category<select id="cat">${c.data.map(x=>`<option>${esc(x.name)}</option>`).join('')}</select></label><label>Title<input id="ti"></label><label>File (PDF, JPG, PNG, DOCX, max 10MB)<input type="file" id="fi"></label></div>
+ <br><button id="up">Upload</button> <span id="pg"></span></div>
+ <div class="card sc"><table><tr><th>Title</th><th>Category</th><th>Size</th><th>Uploaded</th><th></th></tr>${d.data.map(x=>`<tr><td>${esc(x.title)}</td><td>${esc(x.category)}</td><td>${(x.file_size/1024).toFixed(0)} KB</td><td>${x.created_at.slice(0,10)}</td><td><button data-d="${x.id}" data-p="${esc(x.file_path)}">Open</button> <button class="r" data-x="${x.id}">Delete</button></td></tr>`).join('')||'<tr><td colspan=5>No files yet. Choose a category and upload your first document.</td></tr>'}</table></div>`;
+ $('#up').onclick=async()=>{const f=$('#fi').files[0];if(!f)return toast('Choose a file first',false);
+  if(!OKT.includes(f.type))return toast('Only PDF, JPG, PNG or DOCX allowed',false);if(f.size>10485760)return toast('File is larger than 10MB',false);
+  $('#pg').textContent='Uploading… please keep this page open';const path=`${tid}/${Date.now()}_${f.name.replace(/[^\w.\-]/g,'_')}`;
+  const u=await sb.storage.from('teacher-files').upload(path,f);if(u.error){$('#pg').textContent='';return fail(u.error)}
+  const r=await sb.from('documents').insert({teacher_id:tid,category:$('#cat').value,title:$('#ti').value.trim()||f.name,file_path:path,file_name:f.name,file_size:f.size,mime:f.type});
+  r.error?fail(r.error):(toast('Uploaded'),files(tid))};
+ app.onclick=async e=>{const b=e.target;
+  if(b.dataset.d){const s=await sb.storage.from('teacher-files').createSignedUrl(b.dataset.p,120);s.error?fail(s.error):window.open(s.data.signedUrl,'_blank')}
+  if(b.dataset.x&&confirm('Delete this file?')){const r=await sb.from('documents').update({deleted:true}).eq('id',b.dataset.x);r.error?fail(r.error):files(tid)}}}
+/* ===== 6. ADMIN ===== */
+async function dash(){
+ const r=await sb.rpc('dashboard_stats');if(r.error)return fail(r.error);const s=r.data,st=s.by_status;
+ const card=(l,v)=>`<div class="card stat"><b>${v??0}</b>${l}</div>`;
+ app.innerHTML=`<div class="grid">${card('Total teachers',s.total)}${card('Active',st.Active)}${card('On leave',st['On Leave'])}${card('Transferred',st.Transferred)}${card('Retired',st.Retired)}${card('Pending approval',s.pending)}${card('Retiring in 12 months',s.retiring_12m)}${card('Incomplete profiles',s.incomplete)}</div>
+ <div class="grid"><div class="card"><canvas id="c1"></canvas></div><div class="card"><canvas id="c2"></canvas></div><div class="card"><canvas id="c3"></canvas></div></div>`;
+ const mk=(id,t,o,ty)=>new Chart($(id),{type:ty,data:{labels:Object.keys(o),datasets:[{label:t,data:Object.values(o),backgroundColor:['#1b6b3a','#e8740c','#c0392b','#222','#7a9e87','#f0b27a']}]},options:{plugins:{title:{display:true,text:t}}}});
+ mk('#c1','Staff by status',st,'doughnut');mk('#c2','Staff by sex',s.by_sex,'pie');mk('#c3','By department',s.by_department,'bar')}
+async function reg(){
+ const r=await sb.from('profiles').select('*').eq('role','teacher').order('full_name');if(r.error)return fail(r.error);let rows=r.data;
+ app.innerHTML=`<div class="card"><div class="form np"><label>Search name, TS, NRC, subject<input id="q"></label><label>Status<select id="fs"><option value="">All</option>${OPT.status.map(o=>`<option>${o}</option>`).join('')}</select></label></div>
+ <br><button id="csv" class="np">Export CSV</button> <button class="o np" onclick="print()">Print</button></div><div class="card sc" id="tb"></div>`;
+ const draw=()=>{const q=$('#q').value.toLowerCase(),fs=$('#fs').value;const L=rows.filter(x=>(!fs||x.status===fs)&&(!q||[x.full_name,x.ts_number,x.nrc,x.major_subject,x.minor_subject].join(' ').toLowerCase().includes(q)));
+  $('#tb').innerHTML=`<p>Laura Girls Secondary School — Staff list · generated ${new Date().toLocaleDateString()} · ${L.length} teachers</p><table><tr><th>Name</th><th>TS</th><th>Sex</th><th>Rank</th><th>Subject</th><th>Status</th><th class="np"></th></tr>${L.slice(0,200).map(x=>`<tr><td>${esc(x.full_name)}</td><td>${esc(x.ts_number)}</td><td>${esc(x.sex)}</td><td>${esc(x.rank)}</td><td>${esc(x.major_subject)}</td><td><span class="tag">${esc(x.approval==='approved'?x.status:x.approval)}</span></td><td class="np">${x.approval==='pending'?`<button data-ap="${x.id}">Approve</button> `:''}<button class="l" data-o="${x.id}">Open</button></td></tr>`).join('')}</table>`};
+ draw();$('#q').oninput=$('#fs').onchange=draw;
+ $('#csv').onclick=()=>{const k=F.map(f=>f[0]),t=[k.join(',')].concat(rows.map(x=>k.map(c=>`"${String(x[c]??'').replace(/"/g,'""')}"`).join(',')));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t.join('\n')],{type:'text/csv'}));a.download='staff_register.csv';a.click()};
+ app.onclick=async e=>{const b=e.target;if(b.dataset.o)prof(b.dataset.o);
+  if(b.dataset.ap){const u=await sb.from('profiles').update({approval:'approved'}).eq('id',b.dataset.ap);u.error?fail(u.error):(toast('Approved'),reg())}}}
+async function add(){prof(null)}
+async function log(){const r=await sb.from('activity_log').select('*').order('created_at',{ascending:false}).limit(100);if(r.error)return fail(r.error);
+ app.innerHTML=`<div class="card sc"><h2>Activity log</h2><table><tr><th>When</th><th>Action</th><th>Detail</th></tr>${r.data.map(x=>`<tr><td>${new Date(x.created_at).toLocaleString()}</td><td>${esc(x.action)}</td><td>${esc(x.detail)}</td></tr>`).join('')}</table></div>`}
+window.addEventListener('offline',()=>toast('You are offline',false));
+sb.auth.getSession().then(({data})=>boot(data.session));
+</script></body></html>
