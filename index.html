@@ -6,7 +6,7 @@
 @media(prefers-color-scheme:dark){:root{--bg:#101612;--c:#19211c;--t:#e8efe9;--m:#9fb0a5;--b:#2b372f}}
 *{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--t)}
 header{background:var(--g);color:#fff;padding:.7rem 1rem;display:flex;align-items:center;gap:.7rem;border-bottom:4px solid var(--o)}
-header b{flex:1}.crest{width:34px;height:34px;border-radius:50%;background:#fff;color:var(--g);display:grid;place-items:center;font-weight:700}
+header b{flex:1}.crest{width:44px;height:44px;object-fit:cover;border-radius:50%;background:#fff;color:var(--g);display:grid;place-items:center;font-weight:700}
 nav{display:flex;gap:.3rem;overflow-x:auto;padding:.5rem;background:var(--c);border-bottom:1px solid var(--b)}
 button,.btn{font:inherit;border:0;border-radius:8px;padding:.5rem .9rem;background:var(--g);color:#fff;cursor:pointer}
 nav button{background:none;color:var(--t);white-space:nowrap}nav button.on{background:var(--g);color:#fff}
@@ -24,18 +24,21 @@ table{width:100%;border-collapse:collapse}th,td{padding:.4rem;border-bottom:1px 
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head><body>
-<header><div class="crest">LG</div><b>Laura Girls Secondary School · Teacher File System</b><button class="l" id="out" hidden>Log out</button></header>
+<header><img class="crest" src="TrFile.jpg" alt="School logo" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'crest',textContent:'LG'}))"><b>Laura Girls Secondary School · Teacher File System</b><button class="l" id="out" hidden>Log out</button></header>
 <nav id="nav" hidden></nav><main id="app"><div class="sk"></div></main><div id="toast" role="status"></div>
 <script>
 /* ===== 1. CONFIG (paste your Supabase values) ===== */
 const SUPABASE_URL='https://mppjtghedivtddbfeqxi.supabase.co', SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1wcGp0Z2hlZGl2dGRkYmZlcXhpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NzgxNzcsImV4cCI6MjExMjI1NDE3N30.VuZGbGDQFyXCfBH6TgI7oiHHLa3Sk5XdofdD2kCKKio';
-const sb=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+/* If the CDN script was blocked or the network is poor, show a retry screen instead of a frozen page */
+if(typeof supabase==='undefined'){document.getElementById('app').innerHTML='<div class="card"><h2>Cannot connect</h2><p>The connection library did not load. Check your internet, then retry.</p><button onclick="location.reload()">Retry</button></div>';throw new Error('supabase-js failed to load')}
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 /* ===== 2. UTILITIES ===== */
 const $=s=>document.querySelector(s), app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(m,ok=true){const t=$('#toast');t.textContent=m;t.style.background=ok?'#1b6b3a':'#c0392b';t.style.display='block';setTimeout(()=>t.style.display='none',3500)}
-const fail=e=>toast(!navigator.onLine?'You are offline. Check your connection and retry.':(e.code==='23505'?'Duplicate TS or NRC number already exists.':e.message||'Something went wrong'),false);
+const fail=e=>toast(!navigator.onLine?'You are offline. Check your connection and retry.':(e.code==='23505'?'Duplicate TS or NRC number already exists.':/rate limit/i.test(e.message||'')?'Too many emails sent. Wait an hour, or ask the administrator to create your account.':e.message||'Something went wrong'),false);
 const age=d=>d?Math.floor((Date.now()-new Date(d))/31557600000):'';
 const retire=d=>d?new Date(new Date(d).setFullYear(new Date(d).getFullYear()+60)).toISOString().slice(0,10):'';
 let me=null, view='', chart=null;
@@ -53,18 +56,22 @@ function authView(mode='in'){
   else r=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.href});
   if(r.error)return fail(r.error);toast(mode==='in'?'Welcome back':'Check your email to continue')}}
 $('#out').onclick=()=>sb.auth.signOut();
-sb.auth.onAuthStateChange((_,s)=>{setTimeout(()=>boot(s),0)});
+function recovery(){nav.hidden=true;app.innerHTML=`<form class="card auth" id="rf"><h2>Set a new password</h2><label>New password<input name="p" type="password" minlength="8" required></label><br><button>Save password</button></form>`;
+ $('#rf').onsubmit=async e=>{e.preventDefault();const r=await sb.auth.updateUser({password:new FormData(e.target).get('p')});r.error?fail(r.error):(toast('Password updated'),sb.auth.getSession().then(({data})=>boot(data.session)))}}
+/* One handler only (INITIAL_SESSION fires on load); ignore silent token refreshes so the page does not reload itself */
+sb.auth.onAuthStateChange((ev,s)=>{if(ev==='TOKEN_REFRESHED'||ev==='USER_UPDATED')return;
+ if(ev==='PASSWORD_RECOVERY')return setTimeout(recovery,0);setTimeout(()=>boot(s),0)});
 async function boot(s){
  if(!s)return authView();
- const {data,error}=await sb.from('profiles').select('*').eq('id',s.user.id).single();
- if(error)return app.innerHTML=`<div class="card">Could not load your account. <button onclick="location.reload()">Retry</button></div>`;
+ const {data,error}=await sb.from('profiles').select('*').eq('id',s.user.id).maybeSingle();
+ if(error||!data)return app.innerHTML=`<div class="card"><h2>Could not load your account</h2><p>${esc(error?(navigator.onLine?error.message:'You are offline.'):'No profile row exists for this login. Run the backfill SQL from the setup guide in Supabase, then retry.')}</p><button onclick="location.reload()">Retry</button> <button class="l" onclick="sb.auth.signOut()">Log out</button></div>`;
  me=data;out.hidden=false;
  if(me.approval!=='approved'){nav.hidden=true;return app.innerHTML=`<div class="card"><h2>Awaiting approval</h2><p>Your account is ${esc(me.approval)}. The administrator will approve it soon.</p></div>`}
- const T=me.role==='admin'?[['dash','Dashboard'],['reg','Teachers'],['add','Add Teacher'],['log','Activity Log']]:[['prof','My Profile'],['files','My Files']];
+ const T=me.role==='admin'?[['dash','Dashboard'],['reg','Teachers'],['add','Add Teacher'],['rep','Reports'],['log','Activity Log']]:[['prof','My Profile'],['files','My Files']];
  nav.hidden=false;nav.innerHTML=T.map(t=>`<button data-v="${t[0]}">${t[1]}</button>`).join('');
  nav.onclick=e=>e.target.dataset.v&&go(e.target.dataset.v);go(T[0][0]);
 }
-function go(v,arg){view=v;nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));app.innerHTML='<div class="sk"></div>';({dash,reg,add:()=>prof(null),prof:()=>prof(me.id),files:()=>files(me.id),log})[v](arg)}
+function go(v,arg){view=v;nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));app.innerHTML='<div class="sk"></div>';({dash,reg,add:()=>prof(null),prof:()=>prof(me.id),files:()=>files(me.id),log,rep})[v](arg)}
 /* ===== 4. PROFILE FORM ===== */
 const OPT={sex:['Male','Female'],marital_status:['Single','Married','Divorced','Widowed'],employment_type:['Permanent & Pensionable','Contract','Temporary','Volunteer'],
  rank:['Teacher','Senior Teacher','HOD','Deputy Head','Head Teacher'],qualification:['Certificate','Diploma','Degree','Masters','PhD'],
@@ -114,22 +121,47 @@ async function dash(){
  const card=(l,v)=>`<div class="card stat"><b>${v??0}</b>${l}</div>`;
  app.innerHTML=`<div class="grid">${card('Total teachers',s.total)}${card('Active',st.Active)}${card('On leave',st['On Leave'])}${card('Transferred',st.Transferred)}${card('Retired',st.Retired)}${card('Pending approval',s.pending)}${card('Retiring in 12 months',s.retiring_12m)}${card('Incomplete profiles',s.incomplete)}</div>
  <div class="grid"><div class="card"><canvas id="c1"></canvas></div><div class="card"><canvas id="c2"></canvas></div><div class="card"><canvas id="c3"></canvas></div></div>`;
- const mk=(id,t,o,ty)=>new Chart($(id),{type:ty,data:{labels:Object.keys(o),datasets:[{label:t,data:Object.values(o),backgroundColor:['#1b6b3a','#e8740c','#c0392b','#222','#7a9e87','#f0b27a']}]},options:{plugins:{title:{display:true,text:t}}}});
+ const mk=(id,t,o,ty)=>typeof Chart==='undefined'?0:new Chart($(id),{type:ty,data:{labels:Object.keys(o),datasets:[{label:t,data:Object.values(o),backgroundColor:['#1b6b3a','#e8740c','#c0392b','#222','#7a9e87','#f0b27a']}]},options:{plugins:{title:{display:true,text:t}}}});
  mk('#c1','Staff by status',st,'doughnut');mk('#c2','Staff by sex',s.by_sex,'pie');mk('#c3','By department',s.by_department,'bar')}
 async function reg(){
- const r=await sb.from('profiles').select('*').eq('role','teacher').order('full_name');if(r.error)return fail(r.error);let rows=r.data;
+ const r=await sb.from('profiles').select('*').eq('role','teacher').order('full_name');if(r.error)return fail(r.error);let rows=r.data,cur=r.data;
  app.innerHTML=`<div class="card"><div class="form np"><label>Search name, TS, NRC, subject<input id="q"></label><label>Status<select id="fs"><option value="">All</option>${OPT.status.map(o=>`<option>${o}</option>`).join('')}</select></label></div>
- <br><button id="csv" class="np">Export CSV</button> <button class="o np" onclick="print()">Print</button></div><div class="card sc" id="tb"></div>`;
+ <br><button id="csv" class="np">Export CSV</button> <button class="o np" onclick="print()">Print</button> <button class="np" id="xl">Export Excel</button></div><div class="card sc" id="tb"></div>`;
  const draw=()=>{const q=$('#q').value.toLowerCase(),fs=$('#fs').value;const L=rows.filter(x=>(!fs||x.status===fs)&&(!q||[x.full_name,x.ts_number,x.nrc,x.major_subject,x.minor_subject].join(' ').toLowerCase().includes(q)));
-  $('#tb').innerHTML=`<p>Laura Girls Secondary School — Staff list · generated ${new Date().toLocaleDateString()} · ${L.length} teachers</p><table><tr><th>Name</th><th>TS</th><th>Sex</th><th>Rank</th><th>Subject</th><th>Status</th><th class="np"></th></tr>${L.slice(0,200).map(x=>`<tr><td>${esc(x.full_name)}</td><td>${esc(x.ts_number)}</td><td>${esc(x.sex)}</td><td>${esc(x.rank)}</td><td>${esc(x.major_subject)}</td><td><span class="tag">${esc(x.approval==='approved'?x.status:x.approval)}</span></td><td class="np">${x.approval==='pending'?`<button data-ap="${x.id}">Approve</button> `:''}<button class="l" data-o="${x.id}">Open</button></td></tr>`).join('')}</table>`};
+  cur=L;$('#tb').innerHTML=`<p>Laura Girls Secondary School — Staff list · generated ${new Date().toLocaleDateString()} · ${L.length} teachers</p><table><tr><th>Name</th><th>TS</th><th>Sex</th><th>Rank</th><th>Subject</th><th>Status</th><th class="np"></th></tr>${L.slice(0,200).map(x=>`<tr><td>${esc(x.full_name)}</td><td>${esc(x.ts_number)}</td><td>${esc(x.sex)}</td><td>${esc(x.rank)}</td><td>${esc(x.major_subject)}</td><td><span class="tag">${esc(x.approval==='approved'?x.status:x.approval)}</span></td><td class="np">${x.approval==='pending'?`<button data-ap="${x.id}">Approve</button> `:''}<button class="l" data-o="${x.id}">Open</button></td></tr>`).join('')}</table>`};
  draw();$('#q').oninput=$('#fs').onchange=draw;
  $('#csv').onclick=()=>{const k=F.map(f=>f[0]),t=[k.join(',')].concat(rows.map(x=>k.map(c=>`"${String(x[c]??'').replace(/"/g,'""')}"`).join(',')));
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t.join('\n')],{type:'text/csv'}));a.download='staff_register.csv';a.click()};
+ $('#xl').onclick=()=>xlsx(cur,'staff_register');
  app.onclick=async e=>{const b=e.target;if(b.dataset.o)prof(b.dataset.o);
   if(b.dataset.ap){const u=await sb.from('profiles').update({approval:'approved'}).eq('id',b.dataset.ap);u.error?fail(u.error):(toast('Approved'),reg())}}}
+/* ===== 7. EXCEL + REPORTS ===== */
+function xlsx(rows,name){
+ if(typeof XLSX==='undefined')return toast('Excel library did not load. Check your internet and retry.',false);
+ if(!rows.length)return toast('Nothing to export',false);
+ const ws=XLSX.utils.json_to_sheet(rows.map(x=>Object.fromEntries(F.map(([c,l])=>[l,x[c]??'']))));
+ ws['!cols']=F.map(()=>({wch:22}));const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Staff');
+ XLSX.writeFile(wb,name+'_'+new Date().toISOString().slice(0,10)+'.xlsx')}
+async function rep(){
+ const [r,st]=await Promise.all([sb.from('profiles').select('*').eq('role','teacher').eq('approval','approved').order('full_name'),sb.from('school_settings').select('*').eq('id',1).maybeSingle()]);
+ if(r.error)return fail(r.error);const all=r.data,S=st.data||{},cur={rows:all};
+ const soon=d=>{const t=new Date(d),n=new Date();return t>=n&&t<=new Date(n.getFullYear()+1,n.getMonth(),n.getDate())};
+ const T={staff:['Staff Return',()=>true],leave:['Teachers on Leave',x=>x.status==='On Leave'],retire:['Teachers Retiring Within 12 Months',x=>x.status==='Active'&&x.dob&&soon(retire(x.dob))],inc:['Teachers With Incomplete Profiles',x=>!x.nrc||!x.ts_number||!x.dob||!x.phone]};
+ const deps=[...new Set(all.map(x=>x.department).filter(Boolean))];
+ app.innerHTML=`<div class="card np"><h2>Generate report</h2><div class="form"><label>Report<select id="rt">${Object.entries(T).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('')}</select></label>
+ <label>Department<select id="rd"><option value="">All</option>${deps.map(d=>`<option>${esc(d)}</option>`).join('')}</select></label><label>Sex<select id="rs"><option value="">All</option><option>Male</option><option>Female</option></select></label></div>
+ <br><button class="o" onclick="print()">Print report</button> <button id="rx">Export Excel</button></div><div class="card sc" id="rp"></div>`;
+ const draw=()=>{const k=$('#rt').value,d=$('#rd').value,sx=$('#rs').value;const L=all.filter(x=>T[k][1](x)&&(!d||x.department===d)&&(!sx||x.sex===sx));cur.rows=L;
+  const cnt=f=>L.filter(f).length;
+  $('#rp').innerHTML=`<div style="display:flex;gap:1rem;align-items:center"><img src="TrFile.jpg" alt="" height="64" onerror="this.remove()"><div><h2 style="margin:0">${esc(S.school_name||'Laura Girls Secondary School')}</h2><b>Ministry of Education — ${esc(T[k][0])}</b></div></div>
+  <p>Province: ${esc(S.province||'—')} · District: ${esc(S.district||'—')} · Date generated: ${new Date().toLocaleDateString()}${d?' · Department: '+esc(d):''}</p>
+  <p>Total: <b>${L.length}</b> · Male: <b>${cnt(x=>x.sex==='Male')}</b> · Female: <b>${cnt(x=>x.sex==='Female')}</b> · Active: <b>${cnt(x=>x.status==='Active')}</b> · On leave: <b>${cnt(x=>x.status==='On Leave')}</b></p>
+  <table><tr><th>No.</th><th>Name</th><th>Sex</th><th>NRC</th><th>TS No.</th><th>TCZ No.</th><th>Rank</th><th>Qualification</th><th>Subjects</th><th>Dept</th><th>Status</th><th>Retires</th></tr>
+  ${L.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.full_name)}</td><td>${esc(x.sex)}</td><td>${esc(x.nrc)}</td><td>${esc(x.ts_number)}</td><td>${esc(x.tcz_number)}</td><td>${esc(x.rank)}</td><td>${esc(x.qualification)}</td><td>${esc([x.major_subject,x.minor_subject].filter(Boolean).join(', '))}</td><td>${esc(x.department)}</td><td>${esc(x.status)}</td><td>${retire(x.dob)}</td></tr>`).join('')||'<tr><td colspan=12>No teachers match this report. Change the filters above.</td></tr>'}</table>
+  <p><br>Prepared by: <b>${esc(me.full_name||me.email)}</b> &nbsp; Signature: ____________ &nbsp; Head Teacher: ____________</p>`};
+ draw();$('#rt').onchange=$('#rd').onchange=$('#rs').onchange=draw;$('#rx').onclick=()=>xlsx(cur.rows,'report')}
 async function add(){prof(null)}
 async function log(){const r=await sb.from('activity_log').select('*').order('created_at',{ascending:false}).limit(100);if(r.error)return fail(r.error);
  app.innerHTML=`<div class="card sc"><h2>Activity log</h2><table><tr><th>When</th><th>Action</th><th>Detail</th></tr>${r.data.map(x=>`<tr><td>${new Date(x.created_at).toLocaleString()}</td><td>${esc(x.action)}</td><td>${esc(x.detail)}</td></tr>`).join('')}</table></div>`}
 window.addEventListener('offline',()=>toast('You are offline',false));
-sb.auth.getSession().then(({data})=>boot(data.session));
 </script></body></html>
